@@ -210,6 +210,7 @@ __marimo__/
 # Project-specific files and directories
 debug_*.py
 test_*.py
+!tests/**/test_*.py
 minimal_test.py
 quick_test.py
 simple_*.py

@@ -4,6 +4,7 @@ Package installation functionality for ipip.
 
 import subprocess
 import sys
+import re
 from typing import List, Optional
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
@@ -30,6 +31,10 @@ class PackageInstaller:
                 console.print(f"  - {package}")
             return True
         
+        if any(not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?", name) for name in packages):
+            console.print("[red]Only plain Python package names can be installed.[/red]")
+            return False
+
         console.print(f"[blue]Installing packages: {', '.join(packages)}[/blue]")
         
         success = True

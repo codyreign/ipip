@@ -1,12 +1,12 @@
 # ipip - Intelligent Pip Package Installer
 
-[![PyPI version](https://badge.fury.io/py/ipip.svg)](https://badge.fury.io/py/ipip)
-[![Python versions](https://img.shields.io/pypi/pyversions/ipip.svg)](https://pypi.org/project/ipip/)
-[![Downloads](https://pepy.tech/badge/ipip)](https://pepy.tech/project/ipip)
+[![PyPI version](https://badge.fury.io/py/inpip.svg)](https://badge.fury.io/py/inpip)
+[![Python versions](https://img.shields.io/pypi/pyversions/inpip.svg)](https://pypi.org/project/inpip/)
+[![Downloads](https://pepy.tech/badge/inpip)](https://pepy.tech/project/inpip)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Tests](https://github.com/codyreign/ipip/workflows/Test%20Package/badge.svg)](https://github.com/codyreign/ipip/actions)
 
-**ipip** is an intelligent pip package installer that uses AI to understand what you want and automatically handles package resolution, file organization, and project management. Just install and go - no configuration needed!
+**ipip** is an intelligent pip package installer that uses AI to understand what you want and automatically handles package resolution, file organization, and project management.
 
 ## Features
 
@@ -16,9 +16,9 @@
 - `ipip opencv` → installs `opencv-python`
 
 🔍 **Smart Package Discovery**: Find packages by describing what you need
-- `ipip vision recognition` → shows computer vision packages
-- `ipip machine learning` → shows ML libraries
-- `ipip web scraping` → shows web scraping tools
+- `ipip search packages for vision recognition` → shows computer vision packages
+- `ipip search packages for machine learning` → shows ML libraries
+- `ipip search packages for web scraping` → shows web scraping tools
 
 📁 **Intelligent File Operations**: AI-powered file management and organization
 - `ipip "move all test files to tests folder"` → analyzes and organizes files
@@ -34,7 +34,7 @@
 
 🛡️ **Advanced Safety Features**: Protects your system and project files
 - **Smart Exclusions**: Automatically excludes environments, system files, .git, node_modules
-- **Emergency Undo**: Comprehensive logging and rollback of file operations
+- **Emergency Undo**: Limited rollback for recently recorded operations; not a backup
 - **Safety Confirmations**: Warns before destructive operations
 - **AI File Matching**: Uses complete file hierarchy for intelligent pattern recognition
 
@@ -51,39 +51,34 @@ All work the same way!
 
 ## Installation
 
-### 🚀 One-Line Install (Recommended)
+The distribution is **inpip**. The CLI command is **ipip**.
 
-**From PyPI (Recommended):**
+For the fixes in this repository, make and activate a new virtual environment,
+then install the checkout:
+
 ```bash
-pip install ipip
+python -m pip install .
+ipip --help
+ipip --version
 ```
 
-**One-Line Installers:**
+The [published PyPI release](https://pypi.org/project/inpip/) is installed with
+`python -m pip install inpip`. It predates the safety and CLI fixes described
+here, so use the checkout above to try them.
 
-**Windows:**
-```cmd
-curl -o install.bat https://raw.githubusercontent.com/codyreign/ipip/main/install.bat && install.bat
-```
+Ollama is optional. Basic resolution uses built-in mappings and heuristics
+when no local model is available. To install or start Ollama and fetch a local
+model, explicitly run `ipip --setup` and review its prompt.
 
-**Unix/Linux/macOS:**
-```bash
-curl -sSL https://raw.githubusercontent.com/codyreign/ipip/main/install.sh | bash
-```
+### A safe first try
 
-**✨ What happens automatically:**
-- ✅ Installs ipip and dependencies
-- ✅ Detects/installs Ollama (local AI)
-- ✅ Downloads AI model (llama3.2)
-- ✅ Tests everything works
-- ✅ Ready to use immediately!
-
-### Alternative Methods
-
-**From GitHub (Development):**
-```bash
-pip install git+https://github.com/codyreign/ipip.git
-ipip --setup  # Run first-time setup
-```
+For a simple package preview, run `ipip --dry-run --model heuristic pillow`.
+To try file changes, use a disposable folder, review the operation preview,
+and decline the confirmation to leave files untouched.
+Package installs and file changes ask for confirmation; the default is No.
+Search is read-only. Requirements dry-run reports the intended action and path.
+This is an alpha utility: keep a backup and use a disposable folder for file
+experiments. Undo is limited and does not recover deleted files.
 
 ## Usage
 
@@ -101,10 +96,10 @@ ipip sklearn         # Installs scikit-learn
 
 ```bash
 # Find packages for specific domains
-ipip vision recognition        # Shows computer vision packages
-ipip machine learning         # Shows ML libraries
-ipip web development api      # Shows API frameworks
-ipip database tools          # Shows database libraries
+ipip search packages for vision recognition        # Shows computer vision packages
+ipip search packages for machine learning         # Shows ML libraries
+ipip search packages for web development api      # Shows API frameworks
+ipip search packages for database tools          # Shows database libraries
 ```
 
 ### File Operations
@@ -264,7 +259,7 @@ ipip computer vision
 ### Install Machine Learning Environment
 
 ```bash
-ipip machine learning
+ipip search packages for machine learning
 # Installs: scikit-learn, pandas, numpy, matplotlib
 ```
 

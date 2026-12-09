@@ -264,21 +264,15 @@ class OllamaInstaller:
         
         setup_info = self.get_setup_info()
         
-        if setup_info['ollama_installed'] and setup_info['has_model']:
+        if setup_info['ollama_installed'] and setup_info['ollama_running'] and setup_info['has_model']:
             console.print("[green]✅ AI features are already set up and ready![/green]")
             return True
         
-        if not setup_info['ollama_installed']:
-            console.print("[blue]📥 Ollama (local AI) is not installed.[/blue]")
-            console.print("Ollama enables intelligent package name resolution.")
-            console.print("Example: 'ipip build a chatbot' → suggests transformers, torch, flask\n")
-            
-            if Confirm.ask("Install Ollama for AI features?", default=True):
-                if not self.ensure_ollama_ready():
-                    console.print("\n[yellow]⚠️  AI setup incomplete. ipip will use smart heuristics instead.[/yellow]")
-                    return False
-            else:
-                console.print("\n[blue]💡 You can install Ollama later from https://ollama.ai/[/blue]")
-                return False
-        
-        return True
+        if not Confirm.ask(
+            "Set up Ollama for AI features? This may install Ollama, start its service, and download a model.",
+            default=False,
+        ):
+            console.print("[blue]Setup skipped. ipip can use heuristics without Ollama.[/blue]")
+            return False
+
+        return self.ensure_ollama_ready()
