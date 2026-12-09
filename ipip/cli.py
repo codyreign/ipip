@@ -16,13 +16,10 @@ from rich.table import Table
 
 console = Console()
 
-# Global flag to track if we've done first-time setup
-_setup_done = False
-
-
 @click.command(context_settings=dict(ignore_unknown_options=True, allow_extra_args=True))
+@click.version_option(package_name='inpip')
 @click.argument('query', nargs=-1, required=False)
-@click.option('--dry-run', is_flag=True, help='Show what would be installed without actually installing')
+@click.option('--dry-run', is_flag=True, help='Preview without changing packages or project files')
 @click.option('--verbose', '-v', is_flag=True, help='Enable verbose output')
 @click.option('--model', default='local', help='LLM model to use for resolution (local, openai, etc.)')
 @click.option('--setup', is_flag=True, help='Run first-time setup')
@@ -40,12 +37,14 @@ def main(ctx, query: tuple, dry_run: bool, verbose: bool, model: str, setup: boo
         ipip "move test files to tests" # Organizes files intelligently
         ipip create requirements        # Creates requirements.txt
     """
-    global _setup_done
+    if dry_run and (setup or undo or clear_context):
+        raise click.UsageError('--dry-run cannot be combined with --setup, --undo, or --clear-context.')
     
     # Handle setup command
     if setup:
         installer = OllamaInstaller(verbose=True)
-        installer.interactive_setup()
+        if not installer.interactive_setup():
+            ctx.exit(1)
         return
     
     # Handle emergency undo
@@ -65,12 +64,6 @@ def main(ctx, query: tuple, dry_run: bool, verbose: bool, model: str, setup: boo
         file_context.clear_context()
         console.print("[green]✅ File context cleared[/green]")
         return
-    
-    # Run auto-setup on first use (unless it's just help)
-    if not _setup_done and query and not any(h in str(query) for h in ['--help', '-h']):
-        installer = OllamaInstaller(verbose=verbose)
-        installer.ensure_ollama_ready()
-        _setup_done = True
     
     if not query:
         click.echo("Usage: ipip <query>")
@@ -96,15 +89,17 @@ def main(ctx, query: tuple, dry_run: bool, verbose: bool, model: str, setup: boo
         if intent.action == "install":
             _handle_install(intent, installer, resolver, dry_run, verbose)
         elif intent.action == "search":
-            _handle_search(intent, searcher, verbose)
+            _handle_search(intent, searcher, dry_run, verbose)
         elif intent.action == "requirements":
-            _handle_requirements(intent, requirements_manager, verbose)
+            _handle_requirements(intent, requirements_manager, dry_run, verbose)
         elif intent.action == "file":
             _handle_file_operations(intent, file_manager, verbose)
         else:
             console.print(f"[red]Unknown action: {intent.action}[/red]")
             sys.exit(1)
-            
+
+    except click.ClickException:
+        raise
     except Exception as e:
         console.print(f"[red]Error: {e}[/red]")
         if verbose:
@@ -123,8 +118,7 @@ def _handle_install(intent, installer, resolver, dry_run: bool, verbose: bool):
         packages = resolver.resolve_packages(intent.target)
     
     if not packages:
-        console.print(f"[yellow]Could not resolve packages for: {intent.target}[/yellow]")
-        return
+        raise click.ClickException(f'Could not resolve packages for: {intent.target}')
     
     if verbose:
         console.print(f"[blue]Resolved packages: {packages}[/blue]")
@@ -134,10 +128,15 @@ def _handle_install(intent, installer, resolver, dry_run: bool, verbose: bool):
         for pkg in packages:
             console.print(f"  - {pkg}")
     else:
-        installer.install_packages(packages)
+        click.echo(f'Packages to install: {", ".join(packages)}')
+        if not click.confirm('Install these packages?', default=False):
+            click.echo('Installation cancelled.')
+            return
+        if not installer.install_packages(packages):
+            raise click.ClickException('One or more packages failed to install.')
 
 
-def _handle_search(intent, searcher, verbose: bool):
+def _handle_search(intent, searcher, dry_run: bool, verbose: bool):
     """Handle package search and discovery."""
     # Show progress for package search
     if not verbose:
@@ -161,20 +160,23 @@ def _handle_search(intent, searcher, verbose: bool):
     
     console.print(table)
     
-    # Interactive selection
-    if len(results) > 1:
-        _interactive_package_selection(results)
+    # Discovery is read-only. Install a result with a separate command.
 
 
-def _handle_requirements(intent, requirements_manager, verbose: bool):
-    """Handle requirements.txt operations."""
-    if "create" in intent.target.lower() or "generate" in intent.target.lower():
-        requirements_manager.create_requirements()
-    elif "update" in intent.target.lower():
-        requirements_manager.update_requirements()
-    else:
-        # Default to create
-        requirements_manager.create_requirements()
+def _handle_requirements(intent, requirements_manager, dry_run: bool, verbose: bool):
+    """Preview or perform a requirements.txt operation."""
+    action = "update" if intent.target.startswith("update") else "create"
+    if dry_run:
+        path = requirements_manager.project_root / "requirements.txt"
+        click.echo(f"Dry run - would {action} {path}")
+        return
+    operation = (
+        requirements_manager.update_requirements
+        if action == "update"
+        else requirements_manager.create_requirements
+    )
+    if not operation():
+        raise click.ClickException(f"Could not {action} requirements.txt.")
 
 
 def _handle_file_operations(intent, file_manager, verbose: bool):
@@ -193,40 +195,14 @@ def _handle_file_operations(intent, file_manager, verbose: bool):
     failed = [r for r in results if not r.success]
     
     if successful:
-        console.print(f"[green]✅ {len(successful)} operation(s) completed successfully[/green]")
+        action = 'previewed' if file_manager.dry_run else 'completed successfully'
+        console.print(f"[green]✅ {len(successful)} operation(s) {action}[/green]")
     
     if failed:
         console.print(f"[red]❌ {len(failed)} operation(s) failed[/red]")
         for result in failed:
             console.print(f"[red]  • {result.message}[/red]")
-
-
-def _interactive_package_selection(packages):
-    """Allow user to interactively select packages to install."""
-    console.print("\n[blue]Select packages to install (enter numbers separated by commas, or 'all'):[/blue]")
-    
-    for i, pkg in enumerate(packages, 1):
-        console.print(f"  {i}. {pkg.name} - {pkg.description}")
-    
-    try:
-        selection = input("\nSelection: ").strip()
-        
-        if selection.lower() == 'all':
-            selected_packages = [pkg.name for pkg in packages]
-        else:
-            indices = [int(x.strip()) - 1 for x in selection.split(',')]
-            selected_packages = [packages[i].name for i in indices if 0 <= i < len(packages)]
-        
-        if selected_packages:
-            installer = PackageInstaller(dry_run=False, verbose=True)
-            installer.install_packages(selected_packages)
-        else:
-            console.print("[yellow]No packages selected.[/yellow]")
-            
-    except (ValueError, IndexError):
-        console.print("[red]Invalid selection.[/red]")
-    except KeyboardInterrupt:
-        console.print("\n[yellow]Selection cancelled.[/yellow]")
+        raise click.ClickException('One or more file operations failed.')
 
 
 if __name__ == "__main__":

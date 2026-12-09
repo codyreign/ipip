@@ -98,33 +98,30 @@ class LLMResolver:
         """Parse user intent from natural language query."""
         query_lower = query.lower()
         
-        # Check for file operation keywords
-        file_keywords = ["move", "copy", "delete", "remove", "create", "organize", "folder", "directory", "list", "show", "find"]
-        if any(keyword in query_lower for keyword in file_keywords):
+        # Match explicit actions, not substrings inside package names.
+        requirements = re.fullmatch(
+            r"(?:please\s+)?(?:(create|generate|make|build|update|refresh|sync)\s+)?"
+            r"(?:(?:a|the)\s+)?(?:requirements(?:\.txt)?(?:\s+file)?|req|freeze)",
+            query_lower.strip(),
+        )
+        if requirements:
+            verb = requirements.group(1)
+            action = "update" if verb in {"update", "refresh", "sync"} else "create"
+            return Intent(action="requirements", target=f"{action} requirements")
+
+        search = re.fullmatch(
+            r"(?:please\s+)?(?:search(?:\s+for)?|find|look\s+for|discover|list|show)"
+            r"\s+(?:me\s+)?(?:python\s+)?packages?(?:\s+(?:for\s+)?(.+))?",
+            query.strip(),
+            re.IGNORECASE,
+        )
+        if search:
+            return Intent(action="search", target=search.group(1) or "python")
+
+        file_verbs = r"(?:move|copy|delete|remove|create|organize|list|show|find|display|print)"
+        if re.match(rf"(?:please\s+)?{file_verbs}\b", query_lower.strip()):
             return Intent(action="file", target=query)
-        
-        # Check for requirements-related actions
-        requirements_keywords = ["requirements", "requirement", "req", "freeze"]
-        create_keywords = ["create", "generate", "make", "build"]
-        update_keywords = ["update", "refresh", "sync"]
-        
-        if any(keyword in query_lower for keyword in requirements_keywords):
-            if any(keyword in query_lower for keyword in create_keywords):
-                return Intent(action="requirements", target="create requirements")
-            elif any(keyword in query_lower for keyword in update_keywords):
-                return Intent(action="requirements", target="update requirements")
-            else:
-                return Intent(action="requirements", target="create requirements")
-        
-        # Check for search-related actions
-        search_keywords = ["search", "find", "look", "discover", "list", "show", "available"]
-        if any(keyword in query_lower for keyword in search_keywords):
-            # Extract the search target
-            target = query
-            for keyword in search_keywords:
-                target = target.replace(keyword, "").strip()
-            return Intent(action="search", target=target or query)
-        
+
         # Default to install action
         return Intent(action="install", target=query)
     
@@ -166,6 +163,8 @@ class LLMResolver:
             
             # Get available models and pick the best one
             model_to_use = self._get_best_ollama_model()
+            if not model_to_use:
+                return self._resolve_heuristic(query)
             
             # Prepare a simple, focused prompt
             prompt = f"""Task: Suggest Python packages for "{query}"
@@ -194,7 +193,6 @@ Respond with ONLY a JSON object:
                         capture_output=True,
                         text=True,
                         timeout=45,
-                        shell=(sys.platform == "win32"),
                         encoding='utf-8',
                         errors='replace'  # Handle Unicode errors gracefully
                     )
@@ -204,7 +202,6 @@ Respond with ONLY a JSON object:
                         [ollama_cmd, "run", model_to_use, prompt],
                         capture_output=True,
                         timeout=45,
-                        shell=(sys.platform == "win32"),
                         encoding='latin1',
                         errors='replace'
                     )
@@ -249,7 +246,6 @@ Respond with ONLY a JSON object:
                     capture_output=True, 
                     text=True, 
                     timeout=5,
-                    shell=(sys.platform == "win32")
                 )
                 if result.returncode == 0:
                     if self.verbose:
@@ -275,7 +271,6 @@ Respond with ONLY a JSON object:
                             capture_output=True, 
                             text=True, 
                             timeout=5,
-                            shell=True
                         )
                         if result.returncode == 0:
                             if self.verbose:
@@ -286,12 +281,12 @@ Respond with ONLY a JSON object:
         
         return None
     
-    def _get_best_ollama_model(self) -> str:
+    def _get_best_ollama_model(self) -> Optional[str]:
         """Get the best available Ollama model."""
         try:
             ollama_cmd = self._get_ollama_command()
             if not ollama_cmd:
-                return "llama3.2"
+                return None
             
             # Get list of available models
             result = subprocess.run(
@@ -299,7 +294,6 @@ Respond with ONLY a JSON object:
                 capture_output=True, 
                 text=True, 
                 timeout=10,
-                shell=(sys.platform == "win32")
             )
             
             if result.returncode == 0:
@@ -321,14 +315,14 @@ Respond with ONLY a JSON object:
                             return available
                 
                 # Use first available if none preferred
-                return available_models[0] if available_models else "llama3.2"
+                return available_models[0] if available_models else None
             
-            return "llama3.2"
+            return None
             
         except Exception as e:
             if self.verbose:
                 console.print(f"[yellow]Model detection failed: {e}[/yellow]")
-            return "llama3.2"
+            return None
     
     def _parse_llm_response(self, response: str, original_query: str) -> List[str]:
         """Parse LLM response with multiple fallback methods."""

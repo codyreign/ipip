@@ -57,13 +57,11 @@ class FileOperationManager:
         if self._is_list_command(command):
             return self._handle_list_command(command)
         
-        # Check if we should clear context for new operations
-        if clear_context_if_new_operation(command):
-            if self.verbose:
-                console.print("[dim]Starting fresh file context[/dim]")
-        
-        # Parse the command intent
-        operations = self._parse_file_command(command)
+        # Ignore old context while planning a fresh operation. Do not persist
+        # changes until a real operation has completed.
+        operations = self._parse_file_command(
+            command, use_context=not clear_context_if_new_operation(command)
+        )
         
         if not operations:
             console.print("[yellow]Could not understand the file operation request[/yellow]")
@@ -79,9 +77,9 @@ class FileOperationManager:
         if operations:
             self._show_operation_preview(operations)
             
-            # Confirm dangerous operations
-            if not self.dry_run and self._has_dangerous_operations(operations):
-                if not Confirm.ask("[red]Some operations are potentially destructive. Continue?"):
+            # Confirm every filesystem change, not only deletions.
+            if not self.dry_run:
+                if not Confirm.ask("Apply these file changes?", default=False):
                     console.print("[yellow]Operations cancelled by user[/yellow]")
                     return []
         
@@ -99,7 +97,7 @@ class FileOperationManager:
                 console.print(f"{status} {result.message}")
         
         # Update context with affected files
-        if files_affected:
+        if files_affected and not self.dry_run:
             operation_type = operations[0].operation if operations else "unknown"
             update_context_after_operation(files_affected, command, operation_type)
         
@@ -143,7 +141,8 @@ class FileOperationManager:
         
         # Update context with listed files
         file_paths = [f.path for f in matching_files]
-        update_context_after_operation(file_paths, command, "list")
+        if not self.dry_run:
+            update_context_after_operation(file_paths, command, "list")
         
         # Return success result
         return [OperationResult(
@@ -216,13 +215,13 @@ class FileOperationManager:
         console.print(f"[dim]💡 These files are now in your active context. Use commands like 'move files to folder' to work with them.[/dim]")
         console.print()
     
-    def _parse_file_command(self, command: str) -> List[FileOperation]:
+    def _parse_file_command(self, command: str, use_context: bool = True) -> List[FileOperation]:
         """Parse natural language command into file operations."""
         command_lower = command.lower()
         operations = []
         
         # Check if command references contextual files
-        context_files = get_context_for_query(command)
+        context_files = get_context_for_query(command) if use_context else []
         
         if context_files:
             if self.verbose:
@@ -586,7 +585,7 @@ Only suggest safe operations. For destructive operations like delete, only sugge
         """Execute create operation."""
         target_path = operation.target_path
         
-        if target_path.exists():
+        if target_path.exists() or target_path.is_symlink():
             return OperationResult(
                 success=False,
                 operation=operation,
@@ -597,14 +596,15 @@ Only suggest safe operations. For destructive operations like delete, only sugge
         if target_path.suffix:  # It's a file
             target_path.parent.mkdir(parents=True, exist_ok=True)
             content = operation.content or ""
-            target_path.write_text(content, encoding='utf-8')
+            with target_path.open('x', encoding='utf-8') as stream:
+                stream.write(content)
             message = f"Created file: {target_path}"
             
             # For file creation, immediately update context to this single file
             file_context.set_active_files([target_path], f"Created {target_path.name}", "create")
             
         else:  # It's a directory
-            target_path.mkdir(parents=True, exist_ok=True)
+            target_path.mkdir(parents=True, exist_ok=False)
             message = f"Created directory: {target_path}"
         
         return OperationResult(
@@ -627,12 +627,13 @@ Only suggest safe operations. For destructive operations like delete, only sugge
                 files_affected=[]
             )
         
+        if target_path.exists() or target_path.is_symlink():
+            return OperationResult(False, operation, f"Destination already exists: {target_path}", [])
+
         target_path.parent.mkdir(parents=True, exist_ok=True)
         
-        # Log the operation BEFORE executing
-        file_logger.log_operation("move", str(source_path), str(target_path))
-        
         shutil.move(str(source_path), str(target_path))
+        file_logger.log_operation("move", str(source_path), str(target_path))
         
         return OperationResult(
             success=True,
@@ -654,6 +655,9 @@ Only suggest safe operations. For destructive operations like delete, only sugge
                 files_affected=[]
             )
         
+        if target_path.exists() or target_path.is_symlink():
+            return OperationResult(False, operation, f"Destination already exists: {target_path}", [])
+
         target_path.parent.mkdir(parents=True, exist_ok=True)
         
         if source_path.is_file():
@@ -747,8 +751,3 @@ Only suggest safe operations. For destructive operations like delete, only sugge
             return excluded_files
         except Exception:
             return 0
-    
-    def _has_dangerous_operations(self, operations: List[FileOperation]) -> bool:
-        """Check if operations contain potentially dangerous actions."""
-        dangerous_ops = {"delete"}
-        return any(op.operation in dangerous_ops for op in operations)
